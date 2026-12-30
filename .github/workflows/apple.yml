@@ -1,10 +1,10 @@
-name: Apple validation
+name: Apple validation and manual preview IPA
 on:
   workflow_dispatch:
   push:
     branches: [main]
 permissions:
-  contents: read
+  contents: write
 jobs:
   validate:
     runs-on: xcode-27
@@ -23,3 +23,26 @@ jobs:
           xcodegen generate
       - name: Compile simulator application
         run: xcodebuild -project SonoraDJ.xcodeproj -scheme SonoraDJ -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Build unsigned iPhone and iPad application
+        run: xcodebuild -project SonoraDJ.xcodeproj -scheme SonoraDJ -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/sonora-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package and verify unsigned IPA
+        run: |
+          mkdir -p Payload
+          ditto "$RUNNER_TEMP/sonora-build/Build/Products/Release-iphoneos/SonoraDJ.app" Payload/SonoraDJ.app
+          test -s Payload/SonoraDJ.app/SonoraDJ
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/SonoraDJ.app/Info.plist | grep -Fx Lxrd.SonoraDJ
+          ditto -c -k --keepParent Payload Sonora-DJ-Manual-unsigned.ipa
+          unzip -t Sonora-DJ-Manual-unsigned.ipa
+          shasum -a 256 Sonora-DJ-Manual-unsigned.ipa | tee Sonora-DJ-Manual-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonora-DJ-Manual-unsigned
+          path: |
+            Sonora-DJ-Manual-unsigned.ipa
+            Sonora-DJ-Manual-unsigned.ipa.sha256
+      - name: Publish clearly labeled developer prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="manual-preview-${GITHUB_SHA:0:7}"
+          gh release create "$tag" Sonora-DJ-Manual-unsigned.ipa Sonora-DJ-Manual-unsigned.ipa.sha256 --target "$GITHUB_SHA" --prerelease --title "Sonora DJ — Manual development preview" --notes "Unsigned iPhone/iPad IPA; requires user signing. Engine regression and Apple builds passed, real-device UI/audio not yet validated. Local authorized audio only; online library and stems not yet implemented."

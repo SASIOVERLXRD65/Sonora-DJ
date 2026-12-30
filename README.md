@@ -16,3 +16,7 @@ Apple 构建用 Xcode 27.2。安装 XcodeGen 后，在仓库根目录执行 `xco
 
 ## 来源与许可
 DJ 核心源自 [Sonora / MeloX](https://github.com/SASIOVERLXRD65/MeloX/tree/79b912a7d8f7060d955392737f7b97c5ca105809)，最底层与灵感来自 [原 MeloX @youshen2](https://github.com/youshen2/MeloX)。原 GPLv3 许可证完整保留。AudioStreaming 和 Signalsmith 原许可及声明保留，HOW2DJ 参考 MIT 许可保留。此基线不包含原播放器的个人用户数据、音乐文件或认证凭据。
+
+## Manual development preview
+
+Local system-decodable audio (MP3, M4A, WAV; no protected media) is decoded to bounded 44.1kHz stereo PCM. Two decks have independent transport, seek, tempo-only sync, loops, cue, scratch, EQ/filter and faders. Cancelling one pending deck does not clear the prior track or the other deck. Real hardware validation is still required; favorites, drag-and-drop, key analysis and stems remain roadmap work.
