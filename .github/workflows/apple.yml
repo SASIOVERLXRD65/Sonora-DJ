@@ -10,19 +10,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1396ccde3bf35330c2a53cdf9349a4bf4748f616
           persist-credentials: false
-      - name: Verify P0 and select Xcode
+      - name: Verify source and select Xcode
         run: |
-          test "$(git rev-parse HEAD)" = 1396ccde3bf35330c2a53cdf9349a4bf4748f616
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git log -1 --format=%H
           sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
           command -v xcodegen || brew install xcodegen
           xcodegen generate
-      - name: Compile simulator
-        run: xcodebuild -quiet -project SonoraDJ.xcodeproj -scheme SonoraDJ -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - name: Compile iPhone and iPad
         run: xcodebuild -quiet -project SonoraDJ.xcodeproj -scheme SonoraDJ -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
       - name: Synthetic engine and import regression
         run: bash Tests/DJ/run.sh
+      - name: Exercise manual drops on iPad and iPhone
+        run: bash Tests/UI/validate.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-evidence
+          retention-days: 5
+          if-no-files-found: ignore
+          path: |
+            reports/*.log
+            reports/*.json
+            reports/devices.txt
+            reports/*-images/

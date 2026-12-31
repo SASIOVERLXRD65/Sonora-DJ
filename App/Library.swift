@@ -32,6 +32,16 @@ import SwiftUI
   @Published var message = ""
   @Published var busy = false
   @Published var files = [Int: URL]()
+  @Published var local = [URL]()
+  func addLocal(_ url: URL) {
+    guard url.isFileURL else { return }
+    local.removeAll { $0 == url }
+    local.insert(url, at: 0)
+  }
+  func currentFile(_ item: CrateItem) -> URL? {
+    if let song = item.songID { return files[song] }
+    return local.first { $0.absoluteString == item.id }
+  }
   private var job: Task<Void, Never>?
   private var generation = UUID()
   var signedIn: Bool { !cookie.isEmpty }
@@ -122,67 +132,5 @@ import SwiftUI
         message = error.localizedDescription
       }
     }
-  }
-}
-
-struct LikesView: View {
-  @ObservedObject var library: CloudLibrary
-  let mount: (URL, Int) -> Void
-  @Environment(\.dismiss) private var dismiss
-  @State private var matching: Favorite?
-  @State private var query = ""
-  var body: some View {
-    NavigationStack {
-      List {
-        Section {
-          if let qr = library.qr {
-            Image(uiImage: qr).interpolation(.none).resizable().scaledToFit()
-              .frame(width: 200, height: 200).padding().background(.white)
-          }
-          if !library.message.isEmpty { Text(library.message) }
-          if !library.busy {
-            Button(library.signedIn ? "刷新收藏 / 重试" : "网易云扫码登录") { library.fetch() }
-          }
-          if library.signedIn || library.busy {
-            Button("取消并退出账号", role: .destructive) { library.logout() }
-          }
-        } footer: {
-          Text("仅同步收藏信息。请逐首关联获授权的本地文件，登录与匹配仅本次会话有效。")
-        }
-        ForEach(
-          library.pages.rows.filter {
-            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
-          }
-        ) { song in
-          VStack(alignment: .leading) {
-            Text(song.name).bold()
-            Text(song.ar?.map(\.name).joined(separator: " / ") ?? "").font(.caption)
-            HStack {
-              Button(library.files[song.id] == nil ? "未准备 · 匹配文件" : "重新匹配") { matching = song }
-              if let file = library.files[song.id] {
-                ForEach(0..<2, id: \.self) { side in
-                  Button(side == 0 ? "装入 A" : "装入 B") {
-                    dismiss()
-                    mount(file, side)
-                  }
-                }
-              }
-            }.buttonStyle(.bordered)
-            if let file = library.files[song.id] { Text(file.lastPathComponent).font(.caption2) }
-          }
-        }
-        if library.pages.more {
-          Button("加载下一页 / 重试") { library.fetch(next: true) }.disabled(library.busy)
-        }
-      }.navigationTitle("我的喜欢").searchable(text: $query, prompt: "搜索已加载歌曲")
-        .toolbar { Button("完成") { dismiss() } }
-        .sheet(item: $matching) { song in
-          AudioPicker { url in
-            matching = nil
-            if let url, library.pages.uid != nil { library.files[song.id] = url }
-          }
-        }
-    }
-    .onDisappear { if !library.signedIn && library.busy { library.logout() } }
   }
 }

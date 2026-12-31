@@ -10,7 +10,7 @@ if [[ $(uname) == Darwin ]]; then cxxlib=-lc++; export MACOSX_DEPLOYMENT_TARGET=
 clang++ -std=c++17 -O3 -Wall -Werror -I"$src/MeloDJ/include" -c "$src/MeloDJ/MeloDJ.cpp" -o "$tmp/dj.o"
 swiftc -parse-as-library -O -swift-version 6 -I "$tmp" "$src"/AudioStreaming/DJ/*.swift -whole-module-optimization -emit-module -emit-module-path "$tmp/AudioStreaming.swiftmodule" -module-name AudioStreaming -c -o "$tmp/bridge.o"
 python3 Tests/DJ/make_signals.py "$tmp"
-swiftc -parse-as-library -swift-version 5 -I "$tmp" App/Favorites.swift App/StagedAudio.swift Tests/DJ/ImportChecks.swift "$tmp/bridge.o" "$tmp/dj.o" "$cxxlib" -o "$tmp/import-check"
+swiftc -parse-as-library -swift-version 5 -I "$tmp" App/Favorites.swift App/StagedAudio.swift App/DeckDrop.swift Tests/DJ/ImportChecks.swift "$tmp/bridge.o" "$tmp/dj.o" "$cxxlib" -o "$tmp/import-check"
 "$tmp/import-check" "$tmp"
 swiftc -parse-as-library -O -swift-version 5 -I "$tmp" Tests/DJ/Checks.swift "$tmp/bridge.o" "$tmp/dj.o" "$cxxlib" -o "$tmp/check"
 "$tmp/check" "$tmp"

@@ -13,6 +13,8 @@ struct SonoraDJApp: App {
 
 @MainActor final class WorkspaceModel: ObservableObject {
     struct Track: Sendable {
+        let id: UUID
+        let file: URL
         var name: String
         var duration: Double
         var tempo: DJGrid?
@@ -60,40 +62,54 @@ struct SonoraDJApp: App {
         _ = m.set(.cross(cross))
         return m
     }
-    func tick() { if let mixer { snapshot = mixer.snapshot } }
-    func load(_ url: URL, side: Int) async {
+    func tick() {
+        guard let state = mixer?.snapshot else { return }
+        if snapshot != state { snapshot = state }
+    }
+    func unavailable(_ side: Int) -> Bool {
+        guard let state = mixer?.snapshot[side] else { return false }
+        return state.playing || state.scratching
+    }
+    func load(_ url: URL, side: Int, title: String? = nil) {
         guard (0...1).contains(side), !loading[side] else { return }
-        if snapshot?[side].playing == true {
+        if unavailable(side) {
             error = "请先暂停目标唱盘，另一张唱盘可继续播放。"
             return
         }
         loading[side] = true
         let id = UUID()
         loadIDs[side] = id
+        let task = Task.detached(priority: .userInitiated) {
+            try Self.prepare(url, id: id, title: title)
+        }
+        loaders[side] = task
+        Task { await finish(task, id: id, side: side) }
+    }
+    private func finish(_ task: Task<Prepared, Error>, id: UUID, side: Int) async {
         defer { if loadIDs[side] == id { loading[side] = false; loaders[side] = nil } }
         do {
-            let task = Task.detached(priority: .userInitiated) {
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let copy = try StagedAudio.copy(url)
-                defer { try? FileManager.default.removeItem(at: copy) }
-                let b = try Self.decode(copy)
-                try Task.checkCancellation()
-                let wave = b.waveform()
-                let grid = DJGrid.measure(wave, tail: false, model: nil, samples: b.beatWindow(tail: false))
-                let display = stride(from: 0, to: wave.count, by: max(1, wave.count / 128)).prefix(160).map { wave[$0] }
-                return Prepared(buffer: b, track: Track(name: url.deletingPathExtension().lastPathComponent, duration: b.duration, tempo: grid, waveform: display))
-            }
-            loaders[side] = task
             let result = try await task.value
             guard loadIDs[side] == id else { return }
             try Task.checkCancellation()
             let m = try output()
-            guard !m.snapshot[side].playing, m.mount(side, result.buffer) else { throw WorkspaceError.busy }
+            guard !unavailable(side), m.mount(side, result.buffer) else { throw WorkspaceError.busy }
             tracks[side] = result.track
             speeds[side] = 1; cues[side] = nil; loopBeats[side] = 0
             tick()
         } catch { if loadIDs[side] == id && !(error is CancellationError) { self.error = error.localizedDescription } }
+    }
+    nonisolated private static func prepare(_ url: URL, id: UUID, title: String?) throws -> Prepared {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let copy = try StagedAudio.copy(url)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let b = try Self.decode(copy)
+        try Task.checkCancellation()
+        let wave = b.waveform()
+        try Task.checkCancellation()
+        let grid = DJGrid.measure(wave, tail: false, model: nil, samples: b.beatWindow(tail: false))
+        let display = stride(from: 0, to: wave.count, by: max(1, wave.count / 128)).prefix(160).map { wave[$0] }
+        return Prepared(buffer: b, track: Track(id: id, file: url, name: title ?? url.deletingPathExtension().lastPathComponent, duration: b.duration, tempo: grid, waveform: display))
     }
     func cancelLoad(_ side: Int) {
         loadIDs[side] = UUID()
@@ -170,7 +186,7 @@ struct SonoraDJApp: App {
         strips[side] = strip
     }
     func scratch(_ side: Int, active: Bool, time: Double) {
-        guard let mixer else { return }
+        guard let mixer, !active || !loading[side] else { return }
         if mixer.set(.scratch(active, time), on: side) { loopBeats[side] = 0 }
     }
     func toggle(_ side: Int) {
@@ -216,47 +232,58 @@ struct Workspace: View {
     @State private var scratchStart: [Double?] = [nil, nil]
     var body: some View {
         GeometryReader { geometry in
-            ScrollView {
-                VStack(spacing: 24) {
-                    HStack {
-                        Text("SONORA DJ").font(.title2.bold()).tracking(2)
-                        Spacer()
-                        Button("我的喜欢") { likes = true }.buttonStyle(.bordered)
-                    }
-                    if geometry.size.width > 550 {
-                        HStack(spacing: 24) { deck(0); deck(1) }
-                    } else {
-                        VStack(spacing: 24) { deck(0); deck(1) }
-                    }
-                    HStack {
-                        Text("A").foregroundStyle(.red)
-                        Slider(value: Binding(get: { model.cross }, set: { model.setCross($0) }), in: 0...1)
-                            .tint(.white)
-                        Text("B").foregroundStyle(.cyan)
-                    }
-                    Text("导入已授权本地音频，A/B 可同时播放。中间推子控制混音；SYNC 仅匹配速度，不保证节拍对齐。收藏只同步元数据。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }.padding(24)
+            if likes {
+                CrateDesk(model: model, library: library) { likes = false }
+            } else {
+                ScrollView {
+                    VStack(spacing: 24) {
+                        HStack {
+                            Text("SONORA DJ").font(.title2.bold()).tracking(2)
+                            Spacer()
+                            Button {
+                                for side in 0...1 where scratchStart[side] != nil {
+                                    model.scratch(side, active: false, time: model.snapshot?[side].time ?? 0)
+                                    scratchStart[side] = nil
+                                }
+                                likes = true
+                            } label: {
+                                Label("曲库", systemImage: "rectangle.stack.fill")
+                            }.buttonStyle(.bordered).accessibilityIdentifier("open-crate")
+                        }
+                        if geometry.size.width > 550 {
+                            HStack(spacing: 24) { deck(0); deck(1) }
+                        } else {
+                            VStack(spacing: 24) { deck(0); deck(1) }
+                        }
+                        HStack {
+                            Text("A").foregroundStyle(.red)
+                            Slider(value: Binding(get: { model.cross }, set: { model.setCross($0) }), in: 0...1)
+                                .tint(.white)
+                            Text("B").foregroundStyle(.cyan)
+                        }
+                        Text("导入已授权本地音频，A/B 可同时播放。中间推子控制混音；SYNC 仅匹配速度，不保证节拍对齐。收藏只同步元数据。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }.padding(24)
+                }
             }
         }
         .background(Color(white: 0.055)).preferredColorScheme(.dark)
-        .sheet(isPresented: $likes) {
-            LikesView(library: library) { url, side in
-                Task { await model.load(url, side: side) }
-            }
-        }
         .sheet(isPresented: $importer) {
             AudioPicker { url in
                 importer = false
                 guard let url else { return }
                 let side = target
-                Task { await model.load(url, side: side) }
+                library.addLocal(url)
+                model.load(url, side: side)
             }
         }
         .alert("Sonora DJ", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("好") { model.error = nil }
         } message: { Text(model.error ?? "") }
         .task {
+            #if DEBUG && targetEnvironment(simulator)
+            await library.provideTestCollection()
+            #endif
             while !Task.isCancelled {
                 model.tick()
                 try? await Task.sleep(for: .milliseconds(40))
@@ -282,16 +309,10 @@ struct Workspace: View {
                     Text(String(format: "%.1f BPM", bpm * model.speeds[side])).monospacedDigit()
                 } else { Text("BPM —").foregroundStyle(.secondary) }
             }
-            ZStack {
-                Circle().fill(.black)
-                ForEach(0..<18) { i in Circle().stroke(Color.white.opacity(0.075), lineWidth: 1).padding(CGFloat(i)*5) }
-                Circle().fill(tint.opacity(0.22)).frame(width: 90, height: 90)
-                Image(systemName: "waveform").font(.system(size: 30)).foregroundStyle(tint)
-                Circle().stroke(tint.opacity(0.5), lineWidth: 2)
-            }
-            .frame(maxWidth: 210).aspectRatio(1, contentMode: .fit)
+            VinylFace(track: track, tint: tint)
+            .frame(maxWidth: 210).contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 5).onChanged { v in
-                guard let track else { return }
+                guard let track, !model.loading[side] else { return }
                 if scratchStart[side] == nil { scratchStart[side] = position?.time ?? 0 }
                 let t = max(0, min(track.duration, (scratchStart[side] ?? 0) + Double(v.translation.width) / 55))
                 model.scratch(side, active: true, time: t)
