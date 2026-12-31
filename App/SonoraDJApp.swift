@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 import AVFoundation
@@ -226,6 +227,7 @@ struct SonoraDJApp: App {
 struct Workspace: View {
     @StateObject private var model = WorkspaceModel()
     @StateObject private var library = CloudLibrary()
+    @State private var showingError = false
     @State private var likes = false
     @State private var importer = false
     @State private var target = 0
@@ -277,8 +279,12 @@ struct Workspace: View {
                 model.load(url, side: side)
             }
         }
-        .alert("Sonora DJ", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-            Button("好") { model.error = nil }
+        // Dismissal writes only view-local state. Repeated identical errors still present.
+        .onReceive(model.$error.dropFirst()) { message in
+            if message != nil { showingError = true }
+        }
+        .alert("Sonora DJ", isPresented: $showingError) {
+            Button("好", role: .cancel) {}
         } message: { Text(model.error ?? "") }
         .task {
             #if DEBUG && targetEnvironment(simulator)

@@ -4,12 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 mkdir -p reports
 xcrun simctl list devices available -j > reports/inventory.json
-python3 - <<'PY' > reports/devices.txt
-import json, re
+python3 - "$@" <<'PY' > reports/devices.txt
+import json, re, sys
 devices = json.load(open("reports/inventory.json"))["devices"]
 def version(key):
     return tuple(map(int,re.findall(r"\d+",key.split(".")[-1])))
-for family in ("iPad", "iPhone"):
+families = sys.argv[1:] or ["iPad", "iPhone"]
+for family in families:
+    if family not in ("iPhone", "iPad"):
+        raise SystemExit("Unknown simulator family")
     for key in sorted(devices,key=version,reverse=True):
         if "iOS-" not in key or version(key) < (17,):
             continue
@@ -36,6 +39,7 @@ build_project -quiet -destination 'generic/platform=iOS Simulator' CODE_SIGNING_
 result=0
 while read -r family id name; do
   echo "Testing $name / $id"
+  xcrun simctl bootstatus "$id" -b </dev/null
   bundle="reports/$family.xcresult"
   if build_project -destination "platform=iOS Simulator,id=$id" \
     -parallel-testing-enabled NO -resultBundlePath "$bundle" \
@@ -43,6 +47,11 @@ while read -r family id name; do
     </dev/null 2>&1 | tee "reports/$family.log"; then
     echo "Completed $family"
   else
+    result=1
+  fi
+  xcrun simctl shutdown "$id" </dev/null || true
+  if grep -Fq "Publishing changes from within view updates" "reports/$family.log"; then
+    echo "::error::SwiftUI state publication during a view update on $family"
     result=1
   fi
   if [[ -d "$bundle" ]]; then
