@@ -20,3 +20,12 @@ DJ 核心源自 [Sonora / MeloX](https://github.com/SASIOVERLXRD65/MeloX/tree/79
 ## Manual development preview
 
 Local system-decodable audio (MP3, M4A, WAV; no protected media) is decoded to bounded 44.1kHz stereo PCM. Two decks have independent transport, seek, tempo-only sync, loops, cue, scratch, EQ/filter and faders. Cancelling one pending deck does not clear the prior track or the other deck. Real hardware validation is still required; favorites, drag-and-drop, key analysis and stems remain roadmap work.
+
+## 2026-12-31 手动装盘与收藏同步
+
+本分支为 Sonora / MeloX 的 GPLv3 衍生修改，保留上述作者、版权和第三方许可。账号读取、顺序去重与取消逻辑参考 [Sonora 5555c18](https://github.com/SASIOVERLXRD65/MeloX/tree/5555c18f2964b014c4c5bc08860993bbf84bd4d4) 的 LibraryStore、NeteaseAPI。App/MetadataClient.swift 由该版本 MeloXWatch/Networking/WatchNeteaseClient.swift 修改，仅供登录和元数据请求。对应源码、依赖和构建脚本随该分支公开，现有预览包不含本次修改。
+
+- 直接点 A 或 B 的「装入」。文件选择器请求系统交付副本，后台暂存上限 256 MiB，时长 3 秒至 10 分钟。普通双声道 44.1 kHz PCM16 WAV 使用直接读入，其他编码交由系统解码。替换播放中的唱盘前先暂停该轨。取消准备、格式错误或文件不可读时保留已装轨道。
+- 从「我的喜欢」扫码确认，默认读取收藏。每页 100 首，搜索仅覆盖已加载页。同步失败可重试，重新登录前退出当前账号。扫码需要另一台能使用网易云音乐的设备。会话凭据不写入偏好或日志。
+- 歌曲显示「未准备」时，点「匹配文件」自行指定合法本地音频，再选 A 或 B。关联由用户确认，不按同名自动猜测。系统临时文件失效需重新匹配。退出账号清空收藏、登录和关联，不删除原文件。已装载的本地 PCM 可继续播放。没有云端音频下载、版权解锁或 DRM 转换。
+- 使用 bash Tests/DJ/run.sh 生成非音乐脉冲并执行双轨、文件、模拟账号和分页回归。Apple 验收需另测 iPad 与 iPhone 文件提供器、云端占位文件、本地压缩格式、扫码和音频输出。仅使用获授权文件，勿在日志中附带个人信息。

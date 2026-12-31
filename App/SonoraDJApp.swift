@@ -209,6 +209,8 @@ struct SonoraDJApp: App {
 
 struct Workspace: View {
     @StateObject private var model = WorkspaceModel()
+    @StateObject private var library = CloudLibrary()
+    @State private var likes = false
     @State private var importer = false
     @State private var target = 0
     @State private var scratchStart: [Double?] = [nil, nil]
@@ -219,7 +221,7 @@ struct Workspace: View {
                     HStack {
                         Text("SONORA DJ").font(.title2.bold()).tracking(2)
                         Spacer()
-                        Text("开发预览 · 手动").foregroundStyle(.secondary)
+                        Button("我的喜欢") { likes = true }.buttonStyle(.bordered)
                     }
                     if geometry.size.width > 550 {
                         HStack(spacing: 24) { deck(0); deck(1) }
@@ -232,12 +234,17 @@ struct Workspace: View {
                             .tint(.white)
                         Text("B").foregroundStyle(.cyan)
                     }
-                    Text("导入已授权本地音频，A/B 可同时播放。中间推子控制混音；SYNC 仅匹配速度，不保证节拍对齐。在线曲库与 STEMS 待开发。")
+                    Text("导入已授权本地音频，A/B 可同时播放。中间推子控制混音；SYNC 仅匹配速度，不保证节拍对齐。收藏只同步元数据。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(24)
             }
         }
         .background(Color(white: 0.055)).preferredColorScheme(.dark)
+        .sheet(isPresented: $likes) {
+            LikesView(library: library) { url, side in
+                Task { await model.load(url, side: side) }
+            }
+        }
         .sheet(isPresented: $importer) {
             AudioPicker { url in
                 importer = false
