@@ -75,7 +75,10 @@ struct SonoraDJApp: App {
             let task = Task.detached(priority: .userInitiated) {
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let b = try Self.decode(url)
+                let copy = try StagedAudio.copy(url)
+                defer { try? FileManager.default.removeItem(at: copy) }
+                let b = try Self.decode(copy)
+                try Task.checkCancellation()
                 let wave = b.waveform()
                 let grid = DJGrid.measure(wave, tail: false, model: nil, samples: b.beatWindow(tail: false))
                 let display = stride(from: 0, to: wave.count, by: max(1, wave.count / 128)).prefix(160).map { wave[$0] }
@@ -100,6 +103,9 @@ struct SonoraDJApp: App {
     }
     nonisolated private static func decode(_ url: URL) throws -> DJBuffer {
         try Task.checkCancellation()
+        if let wav = try DJWaveFile.read(url, check: { try Task.checkCancellation() }, consume: { _,_,_ in }) {
+            return wav
+        }
         var file: ExtAudioFileRef?
         guard ExtAudioFileOpenURL(url as CFURL, &file) == noErr, let file else { throw WorkspaceError.format }
         defer { ExtAudioFileDispose(file) }
@@ -168,7 +174,7 @@ struct SonoraDJApp: App {
         if mixer.set(.scratch(active, time), on: side) { loopBeats[side] = 0 }
     }
     func toggle(_ side: Int) {
-        guard tracks[side] != nil else { return }
+        guard !loading[side], tracks[side] != nil else { return }
         do {
             let m = try output()
             if engine?.isRunning != true {
@@ -232,12 +238,12 @@ struct Workspace: View {
             }
         }
         .background(Color(white: 0.055)).preferredColorScheme(.dark)
-        .fileImporter(isPresented: $importer, allowedContentTypes: [.audio]) { result in
-            switch result {
-            case .success(let url):
+        .sheet(isPresented: $importer) {
+            AudioPicker { url in
+                importer = false
+                guard let url else { return }
                 let side = target
                 Task { await model.load(url, side: side) }
-            case .failure(let error): model.error = error.localizedDescription
             }
         }
         .alert("Sonora DJ", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
