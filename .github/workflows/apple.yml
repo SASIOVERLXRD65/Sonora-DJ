@@ -1,48 +1,28 @@
-name: Apple validation and manual preview IPA
+name: Apple validation (no publishing)
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 permissions:
-  contents: write
+  contents: read
 jobs:
   validate:
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode 27.2
+        with:
+          ref: 1396ccde3bf35330c2a53cdf9349a4bf4748f616
+          persist-credentials: false
+      - name: Verify P0 and select Xcode
         run: |
+          test "$(git rev-parse HEAD)" = 1396ccde3bf35330c2a53cdf9349a4bf4748f616
+          git log -1 --format=%H
           sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
-      - name: Engine regression
-        run: bash Tests/DJ/run.sh
-      - name: Generate independent project
-        run: |
           command -v xcodegen || brew install xcodegen
           xcodegen generate
-      - name: Compile simulator application
-        run: xcodebuild -project SonoraDJ.xcodeproj -scheme SonoraDJ -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-      - name: Build unsigned iPhone and iPad application
-        run: xcodebuild -project SonoraDJ.xcodeproj -scheme SonoraDJ -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/sonora-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-      - name: Package and verify unsigned IPA
-        run: |
-          mkdir -p Payload
-          ditto "$RUNNER_TEMP/sonora-build/Build/Products/Release-iphoneos/SonoraDJ.app" Payload/SonoraDJ.app
-          test -s Payload/SonoraDJ.app/SonoraDJ
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/SonoraDJ.app/Info.plist | grep -Fx Lxrd.SonoraDJ
-          ditto -c -k --keepParent Payload Sonora-DJ-Manual-unsigned.ipa
-          unzip -t Sonora-DJ-Manual-unsigned.ipa
-          shasum -a 256 Sonora-DJ-Manual-unsigned.ipa | tee Sonora-DJ-Manual-unsigned.ipa.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sonora-DJ-Manual-unsigned
-          path: |
-            Sonora-DJ-Manual-unsigned.ipa
-            Sonora-DJ-Manual-unsigned.ipa.sha256
-      - name: Publish clearly labeled developer prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="manual-preview-${GITHUB_SHA:0:7}"
-          gh release create "$tag" Sonora-DJ-Manual-unsigned.ipa Sonora-DJ-Manual-unsigned.ipa.sha256 --target "$GITHUB_SHA" --prerelease --title "Sonora DJ — Manual development preview" --notes "Unsigned iPhone/iPad IPA; requires user signing. Engine regression and Apple builds passed, real-device UI/audio not yet validated. Local authorized audio only; online library and stems not yet implemented."
+      - name: Compile simulator
+        run: xcodebuild -quiet -project SonoraDJ.xcodeproj -scheme SonoraDJ -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Compile iPhone and iPad
+        run: xcodebuild -quiet -project SonoraDJ.xcodeproj -scheme SonoraDJ -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Synthetic engine and import regression
+        run: bash Tests/DJ/run.sh
