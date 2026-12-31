@@ -1,5 +1,8 @@
 // Sonora DJ, GPLv3. Native manual deck loading, 2026-12-31.
 import Foundation
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
 
 struct CrateItem: Identifiable, Equatable {
   let id: String

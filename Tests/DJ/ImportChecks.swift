@@ -1,5 +1,8 @@
 import AudioStreaming
 import Foundation
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
 
 @MainActor final class Fake: FavoritesSource {
   var fail = false
